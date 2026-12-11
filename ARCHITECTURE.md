@@ -24,6 +24,8 @@ The browser does not ping anyone. It posts the form to this server.
 
 The Node process then starts the `ping` program once: one packet, two-second wait. `ping` sends the ICMP check and prints the reply. Node puts that text on the card.
 
+Some hosts, including Render, refuse to start `ping`. The same request then tries a TCP connection to port 443, and port 80 if 443 is closed. The card still says `up` or `down`. An open port looks like `tcp 443 open, 40 ms`. A name that does not resolve still says `Name or service not known`.
+
 The recent rows for `shop-printer.club` and `booth-cam.club` are not checks. They are two objects in `server.js`, drawn on every page.
 
 ## What the form accepts

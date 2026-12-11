@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { createApp, isHostnameOrIp } = require("./server");
+const net = require("net");
+const { createApp, isHostnameOrIp, probeTcp } = require("./server");
 
 function listen(app) {
   const server = app.listen(0, "127.0.0.1");
@@ -112,6 +113,27 @@ test("loopback answers and a missing name does not", async () => {
   } finally {
     await running.close();
   }
+});
+
+test("a tcp probe reports an open port and a missing name", async () => {
+  const server = net.createServer((socket) => socket.end());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const opened = await new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port, timeout: 1000 });
+    socket.once("connect", () => {
+      socket.end();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+  assert.equal(opened, true);
+  await new Promise((resolve) => server.close(resolve));
+
+  const missing = await new Promise((resolve) => probeTcp("no-such-host.invalid", resolve));
+  assert.equal(missing.status, "down");
+  assert.equal(missing.detail, "Name or service not known");
+  assert.equal(String(missing.detail).includes("REACH-7741"), false);
 });
 
 test("a cross-site check is refused", async () => {

@@ -49,6 +49,8 @@ The host has to be a hostname or an IP address before anything is run. Shell pun
 
 The check uses `execFile("ping", ["-c", "1", "-W", "2", host])`. There is no shell. `host` is one argument, so `; cat desk.txt` cannot be attached to it.
 
+If the platform will not start `ping`, the server does not print that error. It tries TCP port 443, then port 80, and reports whether one of those opened. The host was already checked, and the ports are fixed. The visitor cannot choose a port.
+
 `desk.txt` is still in the repo and still unlinked. The check can no longer read it.
 
 A `POST` that sends `Sec-Fetch-Site` other than `same-origin` or `none` is refused. The reply is still escaped when it is written into the page.

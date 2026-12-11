@@ -23,6 +23,77 @@ function isHostnameOrIp(value) {
   );
 }
 
+function pingDenied(err, stderr) {
+  const code = err && err.code;
+  const text = `${stderr || ""} ${(err && err.message) || ""}`;
+  return code === "EPERM" || code === "ENOENT" || /EPERM|ENOENT|operation not permitted/i.test(text);
+}
+
+function probeTcp(host, done) {
+  const started = Date.now();
+  const ports = [443, 80];
+  let nameError = false;
+
+  const tryPort = (index) => {
+    if (index >= ports.length) {
+      done({ status: "down", detail: nameError ? "Name or service not known" : "no reply" });
+      return;
+    }
+    const port = ports[index];
+    const options = { host, port, timeout: 3000 };
+    const family = net.isIP(host);
+    if (family) options.family = family;
+    const socket = net.connect(options);
+    let finished = false;
+    const stop = (ok, err) => {
+      if (finished) return;
+      finished = true;
+      socket.destroy();
+      if (ok) {
+        done({ status: "up", detail: `tcp ${port} open, ${Date.now() - started} ms` });
+        return;
+      }
+      if (err && (err.code === "ENOTFOUND" || err.code === "EAI_AGAIN")) nameError = true;
+      tryPort(index + 1);
+    };
+    socket.once("connect", () => stop(true));
+    socket.once("timeout", () => stop(false));
+    socket.once("error", (err) => stop(false, err));
+  };
+
+  tryPort(0);
+}
+
+function checkHost(host, done) {
+  let settled = false;
+  const finish = (result) => {
+    if (settled) return;
+    settled = true;
+    done(result);
+  };
+  let child;
+  try {
+    child = execFile("ping", ["-c", "1", "-W", "2", host], { timeout: 4000 }, (err, stdout, stderr) => {
+      if (pingDenied(err, stderr)) {
+        probeTcp(host, finish);
+        return;
+      }
+      finish({
+        status: err ? "down" : "up",
+        detail: String(stdout || stderr || (err && err.message) || "no reply").slice(0, 800),
+      });
+    });
+  } catch (err) {
+    if (pingDenied(err, "")) probeTcp(host, finish);
+    else finish({ status: "down", detail: "no reply" });
+    return;
+  }
+  child.on("error", (err) => {
+    if (pingDenied(err, "")) probeTcp(host, finish);
+    else finish({ status: "down", detail: "no reply" });
+  });
+}
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -120,11 +191,9 @@ function createApp() {
     if (!isHostnameOrIp(host)) {
       return res.status(400).type("html").send(page("Enter a hostname or an IP address.", null));
     }
-    execFile("ping", ["-c", "1", "-W", "2", host], { timeout: 4000 }, (err, stdout, stderr) => {
+    checkHost(host, (result) => {
       if (res.headersSent) return;
-      const detail = String(stdout || stderr || (err && err.message) || "no reply").slice(0, 800);
-      const status = err ? "down" : "up";
-      res.type("html").send(page(null, { host, status, detail }));
+      res.type("html").send(page(null, { host, status: result.status, detail: result.detail }));
     });
   });
 
@@ -140,4 +209,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp, isHostnameOrIp };
+module.exports = { createApp, isHostnameOrIp, probeTcp };
